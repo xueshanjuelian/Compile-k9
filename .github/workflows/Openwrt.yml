@@ -160,7 +160,7 @@ jobs:
           exit 1
         fi
 
-        # 2) 打隧道：有 NGROK_AUTHTOKEN 用 ngrok，否则用免注册的 bore.pub
+        # 2) 打隧道：有 NGROK_AUTHTOKEN 用 ngrok，否则用免注册的 pinggy
         HOST=""
         PORT=""
         if [ -n "${NGROK_AUTHTOKEN}" ]; then
@@ -178,31 +178,38 @@ jobs:
               HOST="${URL#tcp://}"; HOST="${HOST%%:*}"; PORT="${URL##*:}"
             fi
           else
-            echo "::warning::ngrok 下载失败，改用 bore.pub"
+            echo "::warning::ngrok 下载失败，改用 pinggy"
           fi
         fi
 
+        # 回退：pinggy 免注册 TCP 隧道，走 443 端口，能穿防火墙
         if [ -z "$PORT" ]; then
-          echo "隧道：bore.pub"
-          BURL="$(curl -fsSL https://api.github.com/repos/ekzhang/bore/releases/latest | grep -oE 'https://[^"]+x86_64-unknown-linux-musl\.tar\.gz' | head -1)"
-          if [ -n "$BURL" ] && curl -fsSL "$BURL" -o /tmp/bore.tar.gz && tar -xzf /tmp/bore.tar.gz -C /tmp; then
-            nohup /tmp/bore local 22 --to bore.pub >/tmp/bore.log 2>&1 &
-            for _ in $(seq 1 40); do
-              ADDR="$(grep -oE 'bore\.pub:[0-9]+' /tmp/bore.log 2>/dev/null | head -1)"
-              if [ -n "$ADDR" ]; then break; fi
-              sleep 1
-            done
-            if [ -n "${ADDR:-}" ]; then
-              HOST="${ADDR%%:*}"; PORT="${ADDR##*:}"
-            fi
+          echo "隧道：pinggy（免注册，443 端口）"
+          rm -f /tmp/pg_key /tmp/pg_key.pub /tmp/pinggy.log
+          ssh-keygen -t ed25519 -N '' -f /tmp/pg_key -q >/dev/null 2>&1
+          nohup ssh -T -p 443 \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o BatchMode=yes \
+            -o ServerAliveInterval=30 \
+            -i /tmp/pg_key \
+            -R0:localhost:22 tcp@free.pinggy.io >/tmp/pinggy.log 2>&1 &
+          for _ in $(seq 1 40); do
+            PURL="$(grep -oE 'tcp://[^ ]+' /tmp/pinggy.log 2>/dev/null | head -1)"
+            if [ -n "$PURL" ]; then break; fi
+            sleep 1
+          done
+          if [ -n "${PURL:-}" ]; then
+            HOST="${PURL#tcp://}"; HOST="${HOST%%:*}"; PORT="${PURL##*:}"
           else
-            echo "::warning::bore 下载失败"
+            echo "::warning::pinggy 没有返回地址"
+            tail -n 10 /tmp/pinggy.log 2>/dev/null
           fi
         fi
 
         if [ -z "$PORT" ]; then
           echo "::error::SSH 隧道建立失败"
-          tail -n 30 /tmp/ngrok.log /tmp/bore.log 2>/dev/null
+          tail -n 30 /tmp/ngrok.log /tmp/pinggy.log 2>/dev/null
           exit 1
         fi
 
@@ -235,8 +242,8 @@ jobs:
 
         # 4) 收尾
         pkill -f 'ngrok tcp' 2>/dev/null
-        pkill -f 'bore local' 2>/dev/null
-        rm -f /tmp/continue
+        pkill -f 'tcp@free.pinggy.io' 2>/dev/null
+        rm -f /tmp/continue /tmp/pg_key /tmp/pg_key.pub
 
     - name: 开始编译固件：请稍等..........(大概2小时左右)
       id: compile
@@ -326,31 +333,38 @@ jobs:
               HOST="${URL#tcp://}"; HOST="${HOST%%:*}"; PORT="${URL##*:}"
             fi
           else
-            echo "::warning::ngrok 下载失败，改用 bore.pub"
+            echo "::warning::ngrok 下载失败，改用 pinggy"
           fi
         fi
 
+        # 回退：pinggy 免注册 TCP 隧道，走 443 端口，能穿防火墙
         if [ -z "$PORT" ]; then
-          echo "隧道：bore.pub"
-          BURL="$(curl -fsSL https://api.github.com/repos/ekzhang/bore/releases/latest | grep -oE 'https://[^"]+x86_64-unknown-linux-musl\.tar\.gz' | head -1)"
-          if [ -n "$BURL" ] && curl -fsSL "$BURL" -o /tmp/bore.tar.gz && tar -xzf /tmp/bore.tar.gz -C /tmp; then
-            nohup /tmp/bore local 22 --to bore.pub >/tmp/bore.log 2>&1 &
-            for _ in $(seq 1 40); do
-              ADDR="$(grep -oE 'bore\.pub:[0-9]+' /tmp/bore.log 2>/dev/null | head -1)"
-              if [ -n "$ADDR" ]; then break; fi
-              sleep 1
-            done
-            if [ -n "${ADDR:-}" ]; then
-              HOST="${ADDR%%:*}"; PORT="${ADDR##*:}"
-            fi
+          echo "隧道：pinggy（免注册，443 端口）"
+          rm -f /tmp/pg_key /tmp/pg_key.pub /tmp/pinggy.log
+          ssh-keygen -t ed25519 -N '' -f /tmp/pg_key -q >/dev/null 2>&1
+          nohup ssh -T -p 443 \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o BatchMode=yes \
+            -o ServerAliveInterval=30 \
+            -i /tmp/pg_key \
+            -R0:localhost:22 tcp@free.pinggy.io >/tmp/pinggy.log 2>&1 &
+          for _ in $(seq 1 40); do
+            PURL="$(grep -oE 'tcp://[^ ]+' /tmp/pinggy.log 2>/dev/null | head -1)"
+            if [ -n "$PURL" ]; then break; fi
+            sleep 1
+          done
+          if [ -n "${PURL:-}" ]; then
+            HOST="${PURL#tcp://}"; HOST="${HOST%%:*}"; PORT="${PURL##*:}"
           else
-            echo "::warning::bore 下载失败"
+            echo "::warning::pinggy 没有返回地址"
+            tail -n 10 /tmp/pinggy.log 2>/dev/null
           fi
         fi
 
         if [ -z "$PORT" ]; then
           echo "::error::SSH 隧道建立失败"
-          tail -n 30 /tmp/ngrok.log /tmp/bore.log 2>/dev/null
+          tail -n 30 /tmp/ngrok.log /tmp/pinggy.log 2>/dev/null
           exit 1
         fi
 
@@ -381,8 +395,8 @@ jobs:
         fi
 
         pkill -f 'ngrok tcp' 2>/dev/null
-        pkill -f 'bore local' 2>/dev/null
-        rm -f /tmp/continue
+        pkill -f 'tcp@free.pinggy.io' 2>/dev/null
+        rm -f /tmp/continue /tmp/pg_key /tmp/pg_key.pub
 
     - name: 上传（bin+ipk）固件文件夹 到github空间
       uses: actions/upload-artifact@main
